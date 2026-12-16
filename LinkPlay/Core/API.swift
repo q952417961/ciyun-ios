@@ -38,18 +38,31 @@ enum APIResult {
     }
 }
 
-/// 服务端 HTTP 客户端。所有回调回主线程；token 在调用线程就快照，避免退出登录竞态。
+/// 服务端 HTTP 客户端。后端契约：JSON body / Bearer token，
+/// 响应 {"code":0,"msg":"ok","data":{...}}，业务错误 code != 0。
+/// 所有回调统一切回主线程；token 在调用线程快照，避免退出登录竞态。
 final class API {
     static let shared = API()
+    static let CODE_NO_CACHE = 50209      // 云端暂无缓存
+    static let CODE_MAINTENANCE = 50301   // 维护 / 解析熔断
     static let CODE_NEED_LOGIN = 40103
-    static let CODE_NO_CACHE = 50209
-    static let CODE_MAINTENANCE = 50301
 
-    private init() {}
+    static let TIMEOUT_DEFAULT: TimeInterval = 20
+    static let TIMEOUT_SLOW: TimeInterval = 70
+
+    private let session: URLSession
+    private init() {
+        let cfg = URLSessionConfiguration.default
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        cfg.timeoutIntervalForRequest = 20
+        cfg.timeoutIntervalForResource = 90
+        cfg.waitsForConnectivity = false
+        session = URLSession(configuration: cfg)
+    }
 
     func get(_ path: String,
              auth: Bool = true,
-             timeout: TimeInterval = 20,
+             timeout: TimeInterval = API.TIMEOUT_DEFAULT,
              _ cb: @escaping (APIResult) -> Void) {
         call("GET", path, body: nil, auth: auth, timeout: timeout, tokenOverride: nil, cb)
     }
@@ -57,14 +70,14 @@ final class API {
     func post(_ path: String,
               body: JSONObject,
               auth: Bool = true,
-              timeout: TimeInterval = 20,
+              timeout: TimeInterval = API.TIMEOUT_DEFAULT,
               tokenOverride: String? = nil,
               _ cb: @escaping (APIResult) -> Void) {
         call("POST", path, body: body, auth: auth, timeout: timeout, tokenOverride: tokenOverride, cb)
     }
 
     func del(_ path: String, _ cb: @escaping (APIResult) -> Void) {
-        call("DELETE", path, body: nil, auth: true, timeout: 20, tokenOverride: nil, cb)
+        call("DELETE", path, body: nil, auth: true, timeout: API.TIMEOUT_DEFAULT, tokenOverride: nil, cb)
     }
 
     private func call(_ method: String,
@@ -85,7 +98,7 @@ final class API {
         req.httpMethod = method
         req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue("LinkPlay-iOS/1.0", forHTTPHeaderField: "User-Agent")
+        req.setValue("LinkPlay-iOS/1.0.1", forHTTPHeaderField: "User-Agent")
         if auth && !token.isEmpty {
             req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         }
@@ -94,7 +107,7 @@ final class API {
             req.httpBody = try? JSONSerialization.data(withJSONObject: body, options: [])
         }
 
-        URLSession.shared.dataTask(with: req) { data, response, error in
+        session.dataTask(with: req) { data, response, error in
             let result: APIResult
             if let e = error {
                 result = .err(code: -1, status: 0, msg: Self.netMessage(e), data: nil)
@@ -128,6 +141,19 @@ final class API {
     }
 
     private static func netMessage(_ e: Error) -> String {
+        let ns = e as NSError
+        switch ns.code {
+        case NSURLErrorNotConnectedToInternet:
+            return "网络未连接，请检查网络"
+        case NSURLErrorTimedOut:
+            return "请求超时，服务器忙或网络不稳"
+        case NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost:
+            return "域名解析失败，检查服务器地址或网络"
+        case NSURLErrorNetworkConnectionLost:
+            return "网络中断，请重试"
+        default:
+            break
+        }
         let m = e.localizedDescription
         if m.localizedCaseInsensitiveContains("timed out") { return "请求超时，服务器忙或网络不稳" }
         if m.localizedCaseInsensitiveContains("not connected") { return "网络未连接，请检查网络" }

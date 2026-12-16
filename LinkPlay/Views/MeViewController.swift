@@ -1,7 +1,11 @@
 import UIKit
 
-private var MeRowActionKey: UInt8 = 0
-
+/// 「我的」页：对齐安卓端 renderMe / renderGuest / doRedeem / showPasswordDialog / confirmLogout。
+/// - 启动页预取的 /user/me 通过 apply(boot:) 同步落地，首帧即终态；
+/// - 登录态 4s TTL 内不重复拉取，失败不占 TTL；
+/// - 卡密兑换卡片完全由 /plans 的 redeem.enabled 决定（缺省隐藏）；
+/// - 客服一行后台配了才显示，点一下复制；官网走系统浏览器；
+/// - 服务地址固定 https://www.ciyun.co（与安卓一致），不再提供可改入口。
 final class MeViewController: UIViewController {
 
     private let scroll = UIScrollView()
@@ -12,47 +16,65 @@ final class MeViewController: UIViewController {
     private let quotaParse = UILabel()
     private let quotaPlay = UILabel()
     private let quotaBox = UIView()
-    private let loginButton = UIButton(type: .system)
+    private let loginButton = Theme.primaryButton("登录 / 注册", height: 46)
     private let logoutButton = UIButton(type: .system)
-    private let redeemCard = UIView()
+    private let redeemCard = Theme.card()
     private let redeemHint = UILabel()
     private let redeemCode = UITextField()
     private let redeemButton = UIButton(type: .system)
+    private lazy var contactRow = ActionCard(title: "客服联系方式", subtitle: "点一下复制")
+    private lazy var siteRow = ActionCard(title: "官网", subtitle: "在浏览器打开 https://www.ciyun.co")
     private let versionLabel = UILabel()
+
+    private var lastMeAt = Date.distantPast
+    private var meSeq = 0
+    private var redeemed = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "我的"
         view.backgroundColor = Theme.bg
         buildUI()
-        NotificationCenter.default.addObserver(self,
-                                               selector: #selector(onAuthExpired),
-                                               name: .lpAuthExpired,
-                                               object: nil)
-        NotificationCenter.default.addObserver(self,
-                                               selector: #selector(onDataChanged),
-                                               name: .lpDataChanged,
-                                               object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(onAuthExpired), name: .lpAuthExpired, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(onDataChanged), name: .lpDataChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(onLoggedIn), name: .lpLoggedIn, object: nil)
+        render()
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        refreshMe()
+        render()
+        refreshMe(force: false)
     }
 
+    // MARK: - 外部入口
+
     func apply(boot: Bootstrap) {
-        if let me = boot.me { AppState.shared.apply(me: me) }
+        if let me = boot.me {
+            AppState.shared.apply(me: me)
+            lastMeAt = Date()
+        }
         if let plans = boot.plans { AppState.shared.apply(plans: plans) }
         render()
     }
 
-    @objc private func onAuthExpired() { render() }
+    @objc private func onAuthExpired() {
+        lastMeAt = .distantPast
+        render()
+    }
+
     @objc private func onDataChanged() { render() }
+
+    @objc private func onLoggedIn() {
+        lastMeAt = .distantPast
+        refreshMe(force: true)
+    }
 
     // MARK: - UI
 
     private func buildUI() {
         scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.alwaysBounceVertical = true
         view.addSubview(scroll)
         NSLayoutConstraint.activate([
             scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -62,19 +84,20 @@ final class MeViewController: UIViewController {
         ])
 
         stack.axis = .vertical
-        stack.spacing = 14
+        stack.spacing = 12
         stack.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: scroll.leadingAnchor, constant: 16),
-            stack.trailingAnchor.constraint(equalTo: scroll.trailingAnchor, constant: -16),
-            stack.topAnchor.constraint(equalTo: scroll.topAnchor, constant: 14),
-            stack.bottomAnchor.constraint(equalTo: scroll.bottomAnchor, constant: -24),
-            stack.widthAnchor.constraint(equalTo: scroll.widthAnchor, constant: -32)
+            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 12),
+            stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -28),
+            stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -32)
         ])
 
+        // 账号卡片
         let userCard = Theme.card()
-        nameLabel.font = Theme.font(20, bold: true)
+        nameLabel.font = Theme.font(22, bold: true)
         nameLabel.textColor = Theme.txt
         planLabel.font = Theme.font(14, bold: true)
         planLabel.textColor = Theme.dim
@@ -82,22 +105,36 @@ final class MeViewController: UIViewController {
         expireLabel.textColor = Theme.dim
         expireLabel.numberOfLines = 0
 
-        quotaParse.font = Theme.font(13)
+        quotaParse.font = Theme.font(14, bold: true)
         quotaParse.textColor = Theme.txt
-        quotaPlay.font = Theme.font(13)
+        quotaParse.textAlignment = .right
+        quotaPlay.font = Theme.font(14, bold: true)
         quotaPlay.textColor = Theme.txt
-        let qRow1 = row(title: "解析额度", value: quotaParse)
-        let qRow2 = row(title: "播放额度", value: quotaPlay)
+        quotaPlay.textAlignment = .right
+
+        let qBox = UIView()
+        qBox.backgroundColor = Theme.panel2
+        qBox.layer.cornerRadius = 10
+        let qRow1 = quotaRow(title: "解析额度", value: quotaParse)
+        let qRow2 = quotaRow(title: "播放额度", value: quotaPlay)
         let qStack = UIStackView(arrangedSubviews: [qRow1, qRow2])
         qStack.axis = .vertical
         qStack.spacing = 8
-        quotaBox.addSubview(qStack)
         qStack.translatesAutoresizingMaskIntoConstraints = false
+        qBox.addSubview(qStack)
         NSLayoutConstraint.activate([
-            qStack.leadingAnchor.constraint(equalTo: quotaBox.leadingAnchor, constant: 12),
-            qStack.trailingAnchor.constraint(equalTo: quotaBox.trailingAnchor, constant: -12),
-            qStack.topAnchor.constraint(equalTo: quotaBox.topAnchor, constant: 10),
-            qStack.bottomAnchor.constraint(equalTo: quotaBox.bottomAnchor, constant: -10)
+            qStack.leadingAnchor.constraint(equalTo: qBox.leadingAnchor, constant: 12),
+            qStack.trailingAnchor.constraint(equalTo: qBox.trailingAnchor, constant: -12),
+            qStack.topAnchor.constraint(equalTo: qBox.topAnchor, constant: 10),
+            qStack.bottomAnchor.constraint(equalTo: qBox.bottomAnchor, constant: -10)
+        ])
+        quotaBox.addSubview(qBox)
+        qBox.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            qBox.leadingAnchor.constraint(equalTo: quotaBox.leadingAnchor),
+            qBox.trailingAnchor.constraint(equalTo: quotaBox.trailingAnchor),
+            qBox.topAnchor.constraint(equalTo: quotaBox.topAnchor),
+            qBox.bottomAnchor.constraint(equalTo: quotaBox.bottomAnchor)
         ])
 
         let userStack = UIStackView(arrangedSubviews: [nameLabel, planLabel, expireLabel, quotaBox])
@@ -112,33 +149,45 @@ final class MeViewController: UIViewController {
             userStack.bottomAnchor.constraint(equalTo: userCard.bottomAnchor, constant: -16)
         ])
 
-        loginButton.setTitle("登录 / 注册", for: .normal)
-        loginButton.titleLabel?.font = Theme.font(15, bold: true)
-        loginButton.backgroundColor = Theme.accent
-        loginButton.setTitleColor(.white, for: .normal)
-        loginButton.layer.cornerRadius = 10
-        loginButton.heightAnchor.constraint(equalToConstant: 44).isActive = true
         loginButton.addTarget(self, action: #selector(showLogin), for: .touchUpInside)
 
         logoutButton.setTitle("退出登录", for: .normal)
-        logoutButton.titleLabel?.font = Theme.font(14)
+        logoutButton.titleLabel?.font = Theme.font(15, bold: true)
         logoutButton.setTitleColor(Theme.err, for: .normal)
-        logoutButton.addTarget(self, action: #selector(logout), for: .touchUpInside)
+        logoutButton.backgroundColor = Theme.panel
+        logoutButton.layer.cornerRadius = 12
+        logoutButton.layer.borderWidth = 1
+        logoutButton.layer.borderColor = Theme.line.cgColor
+        logoutButton.heightAnchor.constraint(equalToConstant: 46).isActive = true
+        logoutButton.addTarget(self, action: #selector(logoutTapped), for: .touchUpInside)
 
+        // 卡密兑换卡片
         redeemHint.font = Theme.font(12)
         redeemHint.textColor = Theme.dim
         redeemHint.numberOfLines = 0
+
         redeemCode.placeholder = "LP-XXXX-XXXX-XXXX"
-        redeemCode.borderStyle = .roundedRect
-        redeemCode.font = Theme.font(14)
+        redeemCode.font = Theme.font(15)
+        redeemCode.textColor = Theme.txt
         redeemCode.autocapitalizationType = .allCharacters
+        redeemCode.autocorrectionType = .no
+        redeemCode.returnKeyType = .done
+        redeemCode.backgroundColor = Theme.panel2
+        redeemCode.layer.cornerRadius = 10
+        redeemCode.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 12, height: 44))
+        redeemCode.leftViewMode = .always
+        redeemCode.delegate = self
+        redeemCode.heightAnchor.constraint(equalToConstant: 44).isActive = true
+
         redeemButton.setTitle("兑换", for: .normal)
-        redeemButton.titleLabel?.font = Theme.font(14, bold: true)
+        redeemButton.titleLabel?.font = Theme.font(15, bold: true)
         redeemButton.backgroundColor = Theme.accent
         redeemButton.setTitleColor(.white, for: .normal)
-        redeemButton.layer.cornerRadius = 9
-        redeemButton.widthAnchor.constraint(equalToConstant: 76).isActive = true
+        redeemButton.layer.cornerRadius = 10
+        redeemButton.widthAnchor.constraint(equalToConstant: 78).isActive = true
+        redeemButton.heightAnchor.constraint(equalToConstant: 44).isActive = true
         redeemButton.addTarget(self, action: #selector(doRedeem), for: .touchUpInside)
+
         let redeemRow = UIStackView(arrangedSubviews: [redeemCode, redeemButton])
         redeemRow.axis = .horizontal
         redeemRow.spacing = 8
@@ -150,33 +199,22 @@ final class MeViewController: UIViewController {
         NSLayoutConstraint.activate([
             redeemStack.leadingAnchor.constraint(equalTo: redeemCard.leadingAnchor, constant: 14),
             redeemStack.trailingAnchor.constraint(equalTo: redeemCard.trailingAnchor, constant: -14),
-            redeemStack.topAnchor.constraint(equalTo: redeemCard.topAnchor, constant: 12),
-            redeemStack.bottomAnchor.constraint(equalTo: redeemCard.bottomAnchor, constant: -12)
+            redeemStack.topAnchor.constraint(equalTo: redeemCard.topAnchor, constant: 14),
+            redeemStack.bottomAnchor.constraint(equalTo: redeemCard.bottomAnchor, constant: -14)
         ])
-        redeemCard.isHidden = true
 
-        let pwdRow = buttonRow(title: "修改密码", subtitle: "登录密码至少 6 位") { [weak self] in
-            self?.changePassword()
-        }
-        let contactRow = buttonRow(title: "客服联系方式", subtitle: "点一下复制") { [weak self] in
-            let v = Prefs.shared.contact.trimmingCharacters(in: .whitespacesAndNewlines)
-            if v.isEmpty { UIH.toast("后台没有配置客服联系方式"); return }
-            UIPasteboard.general.string = v
-            UIH.toast("已复制：\(v)")
-        }
-        let siteRow = buttonRow(title: "官网", subtitle: "在浏览器打开") { [weak self] in
-            self?.openSite()
-        }
-        let serverRow = buttonRow(title: "服务器地址", subtitle: Prefs.shared.server) { [weak self] in
-            self?.setServer()
-        }
+        // 功能行
+        let pwdRow = ActionCard(title: "修改密码", subtitle: "登录密码至少 6 位")
+        pwdRow.onTap = { [weak self] in self?.changePassword() }
+
+        contactRow.onTap = { [weak self] in self?.copyContact() }
+        siteRow.onTap = { [weak self] in self?.openSite() }
 
         versionLabel.text = "磁云客户端 v\(Prefs.shared.appVersion)"
-        versionLabel.font = Theme.font(11)
+        versionLabel.font = Theme.font(12)
         versionLabel.textColor = Theme.dim
         versionLabel.textAlignment = .center
-        versionLabel.isUserInteractionEnabled = true
-        versionLabel.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(setServer)))
+        versionLabel.numberOfLines = 0
 
         stack.addArrangedSubview(userCard)
         stack.addArrangedSubview(loginButton)
@@ -185,94 +223,84 @@ final class MeViewController: UIViewController {
         stack.addArrangedSubview(pwdRow)
         stack.addArrangedSubview(contactRow)
         stack.addArrangedSubview(siteRow)
-        stack.addArrangedSubview(serverRow)
         stack.addArrangedSubview(versionLabel)
-        render()
+        stack.setCustomSpacing(8, after: logoutButton)
+        stack.setCustomSpacing(8, after: versionLabel)
     }
 
-    private func row(title: String, value: UILabel) -> UIView {
+    private func quotaRow(title: String, value: UILabel) -> UIView {
         let t = UILabel()
         t.text = title
         t.font = Theme.font(13)
         t.textColor = Theme.dim
-        t.widthAnchor.constraint(equalToConstant: 68).isActive = true
         let s = UIStackView(arrangedSubviews: [t, value])
         s.axis = .horizontal
+        s.alignment = .center
         s.spacing = 8
+        value.setContentHuggingPriority(.required, for: .horizontal)
         return s
-    }
-
-    private func buttonRow(title: String, subtitle: String, action: @escaping () -> Void) -> UIView {
-        let card = Theme.card()
-        let t = UILabel()
-        t.text = title
-        t.font = Theme.font(14, bold: true)
-        t.textColor = Theme.txt
-        let s = UILabel()
-        s.text = subtitle
-        s.font = Theme.font(11)
-        s.textColor = Theme.dim
-        let st = UIStackView(arrangedSubviews: [t, s])
-        st.axis = .vertical
-        st.spacing = 3
-        st.translatesAutoresizingMaskIntoConstraints = false
-        card.addSubview(st)
-        NSLayoutConstraint.activate([
-            st.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 14),
-            st.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -14),
-            st.topAnchor.constraint(equalTo: card.topAnchor, constant: 10),
-            st.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -10)
-        ])
-        card.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(rowTapped(_:))))
-        objc_setAssociatedObject(card, &MeRowActionKey, action, .OBJC_ASSOCIATION_COPY_NONATOMIC)
-        return card
-    }
-
-    @objc private func rowTapped(_ g: UITapGestureRecognizer) {
-        guard let v = g.view else { return }
-        guard let action = objc_getAssociatedObject(v, &MeRowActionKey) as? (() -> Void) else { return }
-        action()
     }
 
     // MARK: - 数据
 
-    private func refreshMe() {
-        guard Prefs.shared.loggedIn else { render(); return }
+    private func refreshMe(force: Bool) {
+        guard Prefs.shared.loggedIn else {
+            render()
+            return
+        }
+        let now = Date()
+        if !force && now.timeIntervalSince(lastMeAt) < 4 { return }
+        lastMeAt = now
+        meSeq += 1
+        let seq = meSeq
         API.shared.get("/api/v1/user/me") { [weak self] r in
-            guard let self = self else { return }
+            guard let self = self, seq == self.meSeq else { return }
             if lpAuthExpired(r, self) { self.render(); return }
-            guard case let .ok(d) = r, let d = d else { return }
-            AppState.shared.apply(me: d)
-            self.render()
+            switch r {
+            case let .ok(d):
+                AppState.shared.apply(me: d)
+                self.render()
+            case .err:
+                self.lastMeAt = .distantPast // 失败不占 TTL，下次进页面还能重试
+                self.render()
+            }
         }
     }
 
     private func render() {
-        let u = AppState.shared.user
-        if let u = u, Prefs.shared.loggedIn {
-            let name = u.lp_string("username").isEmpty ? Prefs.shared.username : u.lp_string("username")
-            nameLabel.text = name.isEmpty ? "已登录" : name
+        let loggedIn = Prefs.shared.loggedIn
+        let u = loggedIn ? AppState.shared.user : nil
+        if let u = u {
+            let name = u.lp_string("username")
+            nameLabel.text = name.isEmpty ? (Prefs.shared.username.isEmpty ? "已登录" : Prefs.shared.username) : name
             let planName = u.lp_string("plan_name").isEmpty ? u.lp_string("plan") : u.lp_string("plan_name")
             planLabel.text = planName.isEmpty ? "会员" : planName
-            planLabel.textColor = (u.lp_string("plan") == "admin" || u.lp_string("role") == "admin")
-                ? Theme.accent : (u.lp_bool("vip") ? Theme.vip : Theme.dim)
+            let isAdmin = u.lp_string("plan") == "admin" || u.lp_string("role") == "admin"
+            let vip = u.lp_bool("vip")
+            planLabel.textColor = isAdmin ? Theme.accent : (vip ? Theme.vip : Theme.dim)
 
-            if u.lp_string("plan") == "admin" || u.lp_string("role") == "admin" {
+            if isAdmin {
                 expireLabel.text = "管理员 · 不限次数"
             } else if u.lp_bool("expired") {
                 expireLabel.text = "会员已过期，已回落普通会员"
-            } else if u.lp_bool("vip") {
+            } else if vip {
                 expireLabel.text = "会员到期：\(Fmt.date(u.lp_int64("plan_expire_at")))（剩 \(Fmt.left(u.lp_int("plan_expire_in")))）"
             } else {
                 expireLabel.text = "普通会员 · 每日有免费解析额度"
             }
-            quotaBox.isHidden = false
+
             if let q = u.lp_dict("quota") {
-                quotaParse.text = Fmt.quota(used: q.lp_int("used"), limit: q.lp_int("limit", -1))
-                quotaPlay.text = Fmt.quota(used: q.lp_int("play_used"), limit: q.lp_int("play_limit", -1))
+                quotaBox.isHidden = false
+                let limit = q.lp_int("limit", -1)
+                let used = q.lp_int("used", 0)
+                let plimit = q.lp_int("play_limit", -1)
+                let pused = q.lp_int("play_used", 0)
+                quotaParse.text = Fmt.quota(used: used, limit: limit)
+                quotaParse.textColor = (limit >= 0 && used >= limit) ? Theme.warn : Theme.txt
+                quotaPlay.text = Fmt.quota(used: pused, limit: plimit)
+                quotaPlay.textColor = (plimit >= 0 && pused >= plimit) ? Theme.warn : Theme.txt
             } else {
-                quotaParse.text = "—"
-                quotaPlay.text = "—"
+                quotaBox.isHidden = true
             }
             loginButton.isHidden = true
             logoutButton.isHidden = false
@@ -281,118 +309,171 @@ final class MeViewController: UIViewController {
             planLabel.text = "游客"
             planLabel.textColor = Theme.dim
             expireLabel.text = Prefs.shared.requireLogin
-                ? "本站需要登录后使用" : "未登录也能解析，登录后可同步历史与额度"
+                ? "本站需要登录后使用"
+                : "未登录也能解析，登录后可同步历史与额度"
             quotaBox.isHidden = true
             loginButton.isHidden = false
             logoutButton.isHidden = true
         }
+
         redeemCard.isHidden = !Prefs.shared.redeemEnabled
-        redeemHint.text = Prefs.shared.redeemText
+        if Prefs.shared.redeemEnabled {
+            redeemHint.text = Prefs.shared.redeemText.isEmpty ? "输入卡密兑换会员时长" : Prefs.shared.redeemText
+        }
+        let contact = Prefs.shared.contact.trimmingCharacters(in: .whitespacesAndNewlines)
+        contactRow.isHidden = contact.isEmpty
+        contactRow.setSubtitle("点一下复制：\(contact)")
+        versionLabel.text = "磁云客户端 v\(Prefs.shared.appVersion)"
     }
+
+    // MARK: - 动作
 
     @objc private func showLogin() {
         guard !Prefs.shared.loggedIn else { return }
-        let vc = LoginViewController()
-        let nav = UINavigationController(rootViewController: vc)
-        nav.modalPresentationStyle = .fullScreen
-        present(nav, animated: true)
+        lpPresentLogin(from: self)
     }
 
-    @objc private func logout() {
+    @objc private func logoutTapped() {
+        view.endEditing(true)
         UIH.confirm(self, title: "退出登录？", msg: "退出后本机不再保存登录凭证。", okTitle: "退出") { [weak self] in
             guard let self = self else { return }
-            let token = Prefs.shared.token
+            // 先记住旧 token 再清本地：logout 请求需要带上它，服务端会话才能注销
+            let oldToken = Prefs.shared.token
             Prefs.shared.clearAuth()
             AppState.shared.resetUser()
+            self.lastMeAt = .distantPast
             self.render()
-            if !token.isEmpty {
-                API.shared.post("/api/v1/user/logout", body: [:], tokenOverride: token) { _ in }
+            if !oldToken.isEmpty {
+                API.shared.post("/api/v1/user/logout", body: [:], tokenOverride: oldToken) { _ in }
             }
-            UIH.toast("已退出登录")
+            NotificationCenter.default.post(name: .lpAuthExpired, object: nil)
             NotificationCenter.default.post(name: .lpDataChanged, object: nil)
+            UIH.toast("已退出登录")
         }
     }
 
     @objc private func doRedeem() {
-        guard Prefs.shared.loggedIn else { UIH.toast("请先登录再兑换卡密"); showLogin(); return }
+        guard Prefs.shared.loggedIn else {
+            UIH.toast("请先登录再兑换卡密")
+            showLogin()
+            return
+        }
         guard Prefs.shared.redeemEnabled else {
             UIH.toast(Prefs.shared.redeemText.isEmpty ? "站点已关闭卡密兑换" : Prefs.shared.redeemText)
             return
         }
-        let code = redeemCode.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !code.isEmpty else { UIH.toast("请输入卡密"); return }
-        guard redeemButton.isEnabled else { return }
+        let code = (redeemCode.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !code.isEmpty else {
+            UIH.toast("请输入卡密（形如 LP-XXXX-XXXX-XXXX）")
+            return
+        }
+        guard !redeemed else { return }
+        redeemed = true
         redeemButton.isEnabled = false
-        redeemButton.setTitle("兑换中", for: .normal)
+        redeemButton.alpha = 0.6
+        redeemButton.setTitle("兑换中…", for: .normal)
+        view.endEditing(true)
         API.shared.post("/api/v1/user/redeem", body: ["code": code]) { [weak self] r in
             guard let self = self else { return }
+            self.redeemed = false
             self.redeemButton.isEnabled = true
+            self.redeemButton.alpha = 1
             self.redeemButton.setTitle("兑换", for: .normal)
             if lpAuthExpired(r, self) { self.showLogin(); return }
-            guard case let .ok(d) = r else { UIH.toast(r.message); return }
-            let days = d?.lp_int("days", 0) ?? 0
-            let plan = d?.lp_string("plan_name") ?? ""
-            if let u = d?.lp_dict("user") { AppState.shared.user = u }
-            self.redeemCode.text = ""
-            self.render()
-            UIH.alert(self, title: "兑换成功", msg: "已开通 \(plan)，有效期 +\(days) 天")
+            switch r {
+            case let .ok(d):
+                let days = d?.lp_int("days", 0) ?? 0
+                let plan = d?.lp_string("plan_name") ?? ""
+                if let u = d?.lp_dict("user") {
+                    AppState.shared.user = u
+                } else {
+                    AppState.shared.apply(me: d)
+                }
+                self.redeemCode.text = ""
+                self.lastMeAt = Date()
+                self.render()
+                UIH.alert(self, title: "兑换成功",
+                          msg: "已开通 \(plan)，有效期 +\(days) 天（原有剩余时长自动叠加）",
+                          okTitle: "好")
+                NotificationCenter.default.post(name: .lpDataChanged, object: nil)
+            case .err:
+                UIH.toast(r.message)
+            }
         }
     }
 
     private func changePassword() {
         guard Prefs.shared.loggedIn else { UIH.toast("请先登录"); showLogin(); return }
         let a = UIAlertController(title: "修改密码", message: nil, preferredStyle: .alert)
-        a.addTextField { $0.placeholder = "当前密码"; $0.isSecureTextEntry = true }
-        a.addTextField { $0.placeholder = "新密码（至少 6 位）"; $0.isSecureTextEntry = true }
+        a.addTextField { tf in
+            tf.placeholder = "当前密码"
+            tf.isSecureTextEntry = true
+            tf.font = Theme.font(15)
+        }
+        a.addTextField { tf in
+            tf.placeholder = "新密码（至少 6 位）"
+            tf.isSecureTextEntry = true
+            tf.font = Theme.font(15)
+        }
         a.addAction(UIAlertAction(title: "取消", style: .cancel))
-        a.addAction(UIAlertAction(title: "确认修改", style: .default) { [weak self] _ in
+        a.addAction(UIAlertAction(title: "确认修改", style: .default) { [weak self, weak a] _ in
             guard let self = self else { return }
-            let old = a.textFields?[0].text ?? ""
-            let nw = a.textFields?[1].text ?? ""
-            guard nw.count >= 6 else { UIH.toast("新密码至少 6 位"); return }
+            let old = a?.textFields?[0].text ?? ""
+            let nw = a?.textFields?[1].text ?? ""
+            guard nw.count >= 6 else {
+                UIH.toast("新密码至少 6 位")
+                return
+            }
+            if old.isEmpty {
+                UIH.toast("请输入当前密码")
+                return
+            }
             API.shared.post("/api/v1/user/password", body: ["old": old, "new": nw]) { r in
                 if lpAuthExpired(r, self) { self.showLogin(); return }
-                guard r.isOK else { UIH.toast(r.message); return }
-                UIH.alert(self, title: "密码已修改", msg: "为安全起见需要重新登录。") { _ in
-                    Prefs.shared.clearAuth()
-                    AppState.shared.resetUser()
-                    self.render()
-                    self.showLogin()
+                switch r {
+                case .ok:
+                    let done = UIAlertController(title: "密码已修改", message: "为安全起见需要重新登录。", preferredStyle: .alert)
+                    done.addAction(UIAlertAction(title: "去登录", style: .default) { [weak self] _ in
+                        guard let self = self else { return }
+                        Prefs.shared.clearAuth()
+                        AppState.shared.resetUser()
+                        self.lastMeAt = .distantPast
+                        self.render()
+                        NotificationCenter.default.post(name: .lpAuthExpired, object: nil)
+                        NotificationCenter.default.post(name: .lpDataChanged, object: nil)
+                        self.showLogin()
+                    })
+                    self.present(done, animated: true)
+                case .err:
+                    UIH.toast(r.message)
                 }
             }
         })
         present(a, animated: true)
     }
 
+    private func copyContact() {
+        let v = Prefs.shared.contact.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !v.isEmpty else {
+            UIH.toast("后台没有配置客服联系方式")
+            return
+        }
+        UIPasteboard.general.string = v
+        UIH.toast("已复制：\(v)")
+    }
+
     private func openSite() {
-        guard let u = URL(string: "https://www.ciyun.co") else { return }
+        guard let u = URL(string: Prefs.shared.server) else { return }
         UIApplication.shared.open(u, options: [:]) { ok in
             if !ok { UIH.toast("没有可用的浏览器") }
         }
     }
-
-    @objc private func setServer() {
-        UIH.input(self, title: "服务器地址", hint: "https://www.ciyun.co",
-                  initial: Prefs.shared.server, maxLength: 200) { [weak self] v in
-            guard v.hasPrefix("http://") || v.hasPrefix("https://") else {
-                UIH.toast("地址必须以 http:// 或 https:// 开头")
-                return
-            }
-            Prefs.shared.server = v
-            UIH.toast("已保存，重启 App 生效")
-            self?.versionLabel.text = "服务器：\(v)\n磁云客户端 v\(Prefs.shared.appVersion)"
-        }
-    }
 }
 
-/// UIAlertController 的确认回调借用：给只有一个按钮的 alert 挂动作
-private extension UIH {
-    static func alert(_ vc: UIViewController,
-                      title: String,
-                      msg: String,
-                      ok: @escaping (UIAlertAction) -> Void) {
-        let a = UIAlertController(title: title, message: msg, preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: "好", style: .default, handler: ok))
-        vc.present(a, animated: true)
+extension MeViewController: UITextFieldDelegate {
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        textField.resignFirstResponder()
+        doRedeem()
+        return true
     }
 }

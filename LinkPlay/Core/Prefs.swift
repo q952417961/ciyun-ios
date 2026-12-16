@@ -1,12 +1,14 @@
 import Foundation
 
-/// 本地轻量存储。只存凭证、服务器地址、开关缓存，不存任何业务大对象。
+/// 本地轻量存储：只存登录凭证、站点开关缓存与版本信息。
+/// 服务地址与安卓端保持一致：写死 https://www.ciyun.co，不读也不允许用户改。
 final class Prefs {
     static let shared = Prefs()
     private let ud = UserDefaults.standard
 
+    let server = "https://www.ciyun.co"
+
     private enum K {
-        static let server = "lp_server"
         static let token = "lp_token"
         static let username = "lp_username"
         static let requireLogin = "lp_require_login"
@@ -22,17 +24,6 @@ final class Prefs {
         static let maintText = "lp_maint_text"
         static let parseEnabled = "lp_parse_enabled"
         static let contact = "lp_contact"
-    }
-
-    var server: String {
-        get {
-            let s = ud.string(forKey: K.server)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return s.isEmpty ? "https://www.ciyun.co" : s
-        }
-        set {
-            let s = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            ud.set(s.isEmpty ? nil : s, forKey: K.server)
-        }
     }
 
     var token: String {
@@ -74,7 +65,7 @@ final class Prefs {
 
     var redeemText: String {
         get { ud.string(forKey: K.redeemText) ?? "" }
-        set { ud.set(newValue, forKey: K.redeemText) }
+        set { ud.set(newValue.isEmpty ? nil : newValue, forKey: K.redeemText) }
     }
 
     var noticeOn: Bool {
@@ -84,12 +75,12 @@ final class Prefs {
 
     var noticeTitle: String {
         get { ud.string(forKey: K.noticeTitle) ?? "" }
-        set { ud.set(newValue, forKey: K.noticeTitle) }
+        set { ud.set(newValue.isEmpty ? nil : newValue, forKey: K.noticeTitle) }
     }
 
     var noticeText: String {
         get { ud.string(forKey: K.noticeText) ?? "" }
-        set { ud.set(newValue, forKey: K.noticeText) }
+        set { ud.set(newValue.isEmpty ? nil : newValue, forKey: K.noticeText) }
     }
 
     var maintOn: Bool {
@@ -99,7 +90,7 @@ final class Prefs {
 
     var maintText: String {
         get { ud.string(forKey: K.maintText) ?? "" }
-        set { ud.set(newValue, forKey: K.maintText) }
+        set { ud.set(newValue.isEmpty ? nil : newValue, forKey: K.maintText) }
     }
 
     var parseEnabled: Bool {
@@ -109,17 +100,17 @@ final class Prefs {
 
     var contact: String {
         get { ud.string(forKey: K.contact) ?? "" }
-        set { ud.set(newValue, forKey: K.contact) }
+        set { ud.set(newValue.isEmpty ? nil : newValue, forKey: K.contact) }
     }
 
-    /// 本客户端的更新比对码；和服务端 app.version.latest_code 同口径
+    /// 本客户端的更新比对码（与后台 app.version_ios.latest_code / Android versionCode 同口径）
     var buildCode: Int {
         let fromPlist = Bundle.main.object(forInfoDictionaryKey: "LPBuildCode") as? String ?? ""
-        return Int(fromPlist) ?? 73
+        return Int(fromPlist) ?? 74
     }
 
     var appVersion: String {
-        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
+        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.1"
         return "\(v)（\(buildCode)）"
     }
 
@@ -128,7 +119,7 @@ final class Prefs {
         username = ""
     }
 
-    /// 把 meta.app 落到本地，页面直接读缓存
+    /// 把 meta.app 落到本地缓存（公告 / 维护 / 解析开关 / 客服）
     func apply(app: JSONObject?) {
         guard let app = app else { return }
         if let nt = app.lp_dict("notice") {
@@ -144,11 +135,12 @@ final class Prefs {
         contact = app.lp_string("contact")
     }
 
+    /// 把 plans 落地：注册 / 验证码 / 卡密兑换开关
     func apply(plans: JSONObject?) {
         guard let plans = plans else { return }
         registerOpen = plans.lp_bool("register_open", true)
         if let rs = plans.lp_dict("redeem") {
-            // 缺省按关闭：宁可晚出现，不能先把入口露出来再收回去
+            // 缺省按关闭：宁可晚出现，也不能先把入口露出来再收回去
             redeemEnabled = rs.lp_bool("enabled", false)
             redeemText = rs.lp_string("text")
         }

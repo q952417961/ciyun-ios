@@ -160,11 +160,11 @@ git push -u origin main
 
 1. **`project.yml`**（本地源码）：
    ```yaml
-   CURRENT_PROJECT_VERSION: "73"   # 改这里，比如 74
+   CURRENT_PROJECT_VERSION: "74"   # 改这里，比如 75
    ...
-   CFBundleVersion: "73"           # 同步改成 74
-   CFBundleShortVersionString: "1.0.0"  # 对外显示的版本名，比如 1.0.1
-   LPBuildCode: "73"               # 同步改成 74，最关键
+   CFBundleVersion: "74"           # 同步改成 75
+   CFBundleShortVersionString: "1.0.1"  # 对外显示的版本名，比如 1.0.2
+   LPBuildCode: "74"               # 同步改成 75，最关键
    ```
 2. 改完执行 `git add -A && git commit -m "bump 74" && git push`，Actions 自动构建新 IPA。
 3. **服务端后台**：进入 `/admin` → APP 管理 → 「iOS 端版本」卡片：
@@ -172,7 +172,7 @@ git push -u origin main
    - 最新构建码 = `74`
    - 最低构建码 = 按需
    - IPA 下载/说明页地址 = 新 IPA 的下载页
-4. 用户打开 App，启动页读到 `version_ios.latest_code=74` 大于本机的 `LPBuildCode=73`，就会提示更新，打开浏览器下载新 IPA 覆盖安装（Bundle ID 不变，数据保留）。
+4. 用户打开 App，启动页读到 `version_ios.latest_code=75` 大于本机的 `LPBuildCode=74`，就会提示更新，打开浏览器下载新 IPA 覆盖安装（Bundle ID 不变，数据保留）。
 
 > iOS 不能像安卓那样在 App 内静默下载安装，更新只能引导用户去下载页自行覆盖安装，这是系统限制。
 

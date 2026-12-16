@@ -7,7 +7,7 @@ struct Bootstrap {
     var me: JSONObject?
     var fav: JSONObject?
     var hist: JSONObject?
-    var updateHandled = false
+    var updateHandled = true
 }
 
 final class AppState {
@@ -47,12 +47,37 @@ final class AppState {
 
     func apply(me d: JSONObject?) {
         guard let d = d else { return }
-        user = d.lp_dict("user")
+        if let u = d.lp_dict("user") { user = u }
+    }
+
+    func applyQuota(_ q: JSONObject?) {
+        guard let q = q, var u = user else { return }
+        u["quota"] = q
+        user = u
     }
 
     func resetUser() {
         user = nil
         fav = nil
         history = nil
+    }
+
+    // MARK: - 收藏索引（与安卓端 MainActivity 的 favIdByBtih / favIdByMagnet 同口径）
+
+    var favItems: [JSONObject] { fav?.lp_array("items") ?? [] }
+    var favFolders: [JSONObject] { fav?.lp_array("folders") ?? [] }
+    var favFolderApi: Bool { fav?.lp_has("folders") ?? false }
+    var favFolderMax: Int { fav?.lp_int("folder_max", 30) ?? 30 }
+
+    func favItem(byRaw raw: String) -> JSONObject? {
+        let r = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !r.isEmpty else { return nil }
+        let bh = lpBtihOf(r).lowercased()
+        for it in favItems {
+            let a = it.lp_string("btih").lowercased()
+            if !bh.isEmpty, !a.isEmpty, a == bh { return it }
+            if !it.lp_string("magnet").isEmpty, it.lp_string("magnet") == r { return it }
+        }
+        return nil
     }
 }

@@ -59,6 +59,20 @@ jobs:
             PROVISIONING_PROFILE_SPECIFIER="" \
             archive 2>&1 | tee build-xcode.log
 
+      - name: Verify archive (version & app icon)
+        run: |
+          set -e
+          APP=$(find build/LinkPlay.xcarchive/Products/Applications -maxdepth 1 -name '*.app' -print -quit)
+          test -n "$APP" || { echo "archive 里没有 .app"; exit 1; }
+          echo "== 版本字段 =="
+          echo "CFBundleShortVersionString: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")"
+          echo "CFBundleVersion: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")"
+          echo "LPBuildCode: $(/usr/libexec/PlistBuddy -c 'Print :LPBuildCode' "$APP/Info.plist")"
+          echo "== 图标 =="
+          test -f "$APP/Assets.car" || { echo "缺少 Assets.car：Assets.xcassets 没有编译进包"; exit 1; }
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIcons" "$APP/Info.plist" || { echo "Info.plist 缺少 CFBundleIcons：AppIcon 没有生效"; exit 1; }
+          ls -1 "$APP" | grep -i -E 'appicon|assets.car' || true
+
       - name: Package unsigned IPA
         run: |
           set -e

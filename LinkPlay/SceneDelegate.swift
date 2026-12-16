@@ -8,7 +8,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                options connectionOptions: UIScene.ConnectionOptions) {
         guard let ws = scene as? UIWindowScene else { return }
         let w = UIWindow(windowScene: ws)
-        let nav = UINavigationController(rootViewController: SplashViewController())
+        let nav = LPNavController(rootViewController: SplashViewController())
         nav.isNavigationBarHidden = true
         w.rootViewController = nav
         w.backgroundColor = Theme.bg

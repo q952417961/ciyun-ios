@@ -29,7 +29,7 @@ linkplay-ios/
 
 ## 版本号与更新门槛
 
-- `project.yml` 里 `CURRENT_PROJECT_VERSION` / `LPBuildCode` 是本客户端的更新比对码（初始 73，与服务端 `app.version.latest_code` 口径一致）。
+- `project.yml` 里 `CURRENT_PROJECT_VERSION` / `LPBuildCode` 是本客户端的更新比对码（当前 74，与服务端 `app.version_ios.latest_code` 口径一致）。
 - 发新版时把它们加 1，服务端后台把 `latest_code` 改成同样的值、`latest` 改成新版本号、更新地址换成新 IPA 的下载页。
 - iOS 不能像安卓那样在 App 内静默安装新包，版本提示只打开浏览器里的 IPA 下载说明页，用户自行覆盖安装（Bundle ID 不变，数据保留）。
 
