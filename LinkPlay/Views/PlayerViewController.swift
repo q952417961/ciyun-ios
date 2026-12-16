@@ -435,7 +435,7 @@ final class PlayerViewController: UIViewController, VLCMediaPlayerDelegate {
 
     func mediaPlayerTimeChanged(_ aNotification: Notification!) {
         guard let p = player, !isSeeking else { return }
-        let cur = Double(p.time?.intValue ?? 0) / 1000.0
+        let cur = Double(p.time.intValue) / 1000.0
         if cur > 0 { lastPos = cur }
         if duration <= 0 { updateDuration() }
         if duration > 0 {
@@ -554,7 +554,7 @@ final class PlayerViewController: UIViewController, VLCMediaPlayerDelegate {
 
     private func seek(by delta: Double) {
         guard let p = player, duration > 0 else { return }
-        let cur = Double(p.time?.intValue ?? 0) / 1000.0
+        let cur = Double(p.time.intValue) / 1000.0
         let target = max(0, min(duration - 1, cur + delta))
         p.position = Float(target / duration)
         lastPos = target
