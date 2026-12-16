@@ -299,7 +299,7 @@ final class MeViewController: UIViewController {
     }
 
     @objc private func logout() {
-        UIH.confirm(self, title: "退出登录？", message: "退出后本机不再保存登录凭证。", okTitle: "退出") { [weak self] in
+        UIH.confirm(self, title: "退出登录？", msg: "退出后本机不再保存登录凭证。", okTitle: "退出") { [weak self] in
             guard let self = self else { return }
             let token = Prefs.shared.token
             Prefs.shared.clearAuth()

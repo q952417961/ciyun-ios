@@ -102,7 +102,7 @@ final class ParseViewController: UIViewController, UITableViewDataSource, UITabl
 
         pasteButton.setTitle("粘贴", for: .normal)
         pasteButton.titleLabel?.font = Theme.font(14, bold: true)
-        pasteButton.addTarget(self, action: #selector(paste), for: .touchUpInside)
+        pasteButton.addTarget(self, action: #selector(pasteFromClipboard), for: .touchUpInside)
 
         readButton.setTitle("读取文件", for: .normal)
         readButton.titleLabel?.font = Theme.font(15, bold: true)
@@ -182,7 +182,7 @@ final class ParseViewController: UIViewController, UITableViewDataSource, UITabl
 
     @objc private func textChanged() { syncFavButton() }
 
-    @objc private func paste() {
+    @objc private func pasteFromClipboard() {
         guard let s = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else {
             UIH.toast("剪贴板是空的")
             return
@@ -292,7 +292,7 @@ final class ParseViewController: UIViewController, UITableViewDataSource, UITabl
         }
     }
 
-    static func parseFiles(_ d: JSONObject) -> [FileItem] {
+    fileprivate static func parseFiles(_ d: JSONObject) -> [FileItem] {
         d.lp_array("files").map { o in
             let size = o.lp_int64("size")
             let rawName = o.lp_string("name")
