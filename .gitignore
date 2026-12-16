@@ -1,0 +1,8 @@
+build/
+DerivedData/
+Pods/
+Podfile.lock
+*.xcworkspace/
+*.xcodeproj/
+build-xcode.log
+.DS_Store

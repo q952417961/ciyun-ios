@@ -1,0 +1,89 @@
+name: Build LinkPlay unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          ruby --version
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+
+      - name: Install CocoaPods if missing
+        run: |
+          if ! command -v pod >/dev/null 2>&1; then
+            gem install cocoapods --no-document
+          fi
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Lower pbxproj objectVersion for CocoaPods compatibility
+        run: |
+          sed -i '' 's/objectVersion = 77;/objectVersion = 56;/' LinkPlay.xcodeproj/project.pbxproj || true
+          sed -i '' 's/objectVersion = 60;/objectVersion = 56;/' LinkPlay.xcodeproj/project.pbxproj || true
+
+      - name: Install pods
+        run: pod install
+
+      - name: Build unsigned archive
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -workspace LinkPlay.xcworkspace \
+            -scheme LinkPlay \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/LinkPlay.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            archive 2>&1 | tee build-xcode.log
+
+      - name: Package unsigned IPA
+        run: |
+          set -e
+          APP=$(find build/LinkPlay.xcarchive/Products/Applications -maxdepth 1 -name '*.app' -print -quit)
+          test -n "$APP" || { echo "archive 里没有 .app"; exit 1; }
+          rm -rf build/Payload
+          mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+          cd build
+          rm -f LinkPlay-unsigned.ipa
+          zip -qry LinkPlay-unsigned.ipa Payload
+          ls -lh LinkPlay-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: LinkPlay-unsigned-IPA
+          path: |
+            build/LinkPlay-unsigned.ipa
+          retention-days: 30
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build-xcode.log
+          retention-days: 7
